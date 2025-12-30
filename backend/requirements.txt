@@ -7,3 +7,11 @@ pdf2image
 requests
 pillow
 python-dotenv
+fastapi
+uvicorn
+httpx
+playwright
+pytesseract
+pytest
+python-multipart
+paddlepaddle

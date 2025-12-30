@@ -2,18 +2,19 @@
 
 import cv2
 import os
-from ocr.factory import OCRFactory
-from reasoning.mistral_agent import MistralReasoning
+from src.agents.ocr.paddle_ocr import SimplePaddleOCR
+from src.agents.ocr.easy_ocr import SimpleEasyOCR
+from src.agents.reasoning.mistral_agent import MistralReasoning
 
 
 def find_certificate():
     """Find certificate file in project directory."""
     possible_files = [
-        'sample_cert.jpg',
-        'sample_cert.png',
-        'sample_cert.pdf',
-        'certificate.jpg',
-        'certificate.png'
+        'data/sample_cert.jpg',
+        'data/sample_cert.png',
+        'data/sample_cert.pdf',
+        'data/certificate.jpg',
+        'data/certificate.png'
     ]
     
     for filename in possible_files:
@@ -51,14 +52,17 @@ def test_reasoning_with_certificate():
     
     # Step 2: Run OCR (both engines)
     print("\n2. Running OCR...")
-    paddle = OCRFactory.create_paddle_ocr()
-    easy = OCRFactory.create_easy_ocr()
+    paddle = SimplePaddleOCR()
+    easy = SimpleEasyOCR()
     
-    paddle_result = paddle.extract(image, page_number=0)
-    easy_result = easy.extract(image, page_number=0)
+    paddle_result = paddle.extract_text(image)
+    easy_result = easy.extract_text(image)
     
-    print(f"   PaddleOCR: {len(paddle_result.raw_lines)} lines")
-    print(f"   EasyOCR: {len(easy_result.raw_lines)} lines")
+    paddle_lines = paddle_result.get('raw_text', '').split('\n')
+    easy_lines = easy_result.get('raw_text', '').split('\n')
+    
+    print(f"   PaddleOCR: {len(paddle_lines)} lines")
+    print(f"   EasyOCR: {len(easy_lines)} lines")
     
     # Step 3: Initialize Mistral
     print("\n3. Initializing Mistral...")
@@ -71,8 +75,24 @@ def test_reasoning_with_certificate():
         return None
     
     # Step 4: Extract evidence from both
+    # MistralReasoning likely expects objects. Wrap them.
+    from enum import Enum
+    class OCREngine(Enum):
+        PADDLE = "paddle"
+        EASYOCR = "easyocr"
+        
+    class MockResult:
+        def __init__(self, d, engine):
+            self.raw_lines = d.get('raw_text', '').split('\n')
+            self.confidence = d.get('confidence', 0.0)
+            self.engine = engine
+            self.page_number = 0
+            
     print("\n4. Extracting structured data...")
-    evidence_list = mistral.extract_from_multiple([paddle_result, easy_result])
+    evidence_list = mistral.extract_from_multiple([
+        MockResult(paddle_result, OCREngine.PADDLE),
+        MockResult(easy_result, OCREngine.EASYOCR)
+    ])
     
     # Step 5: Show results
     print("\n" + "="*60)

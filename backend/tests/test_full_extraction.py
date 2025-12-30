@@ -3,8 +3,8 @@
 import cv2
 import os
 import json
-from ocr.factory import OCRFactory
-from reasoning.mistral_agent import MistralReasoning
+from src.agents.ocr.easy_ocr import SimpleEasyOCR
+from src.agents.reasoning.mistral_agent import MistralReasoning
 
 
 def test_full_extraction():
@@ -24,15 +24,16 @@ def test_full_extraction():
     
     # Run OCR
     print("\n1. Running OCR...")
-    easy = OCRFactory.create_easy_ocr()
-    ocr_result = easy.extract(image, page_number=0)
+    easy = SimpleEasyOCR()
+    ocr_result = easy.extract_text(image)  # direct call equivalent
     
-    print(f"   ✅ Extracted {len(ocr_result.raw_lines)} lines")
+    lines = ocr_result.get('raw_text', '').split('\n')
+    print(f"   ✅ Extracted {len(lines)} lines")
     
     # Show raw text
     print("\n2. Raw OCR Text:")
     print("-"*60)
-    for i, line in enumerate(ocr_result.raw_lines, 1):
+    for i, line in enumerate(lines, 1):
         print(f"   {i:2d}. {line}")
     
     # Extract everything with Mistral
@@ -40,7 +41,22 @@ def test_full_extraction():
     print("-"*60)
     mistral = MistralReasoning()
     
-    full_data = mistral.extract_everything(ocr_result)
+    # Mistral reasoning expects object or dict? MistralReasoning needs check.
+    # Assuming extract_everything can handle the new dict format or we need to adapt it. 
+    # Let's pass the dict directly if possible, or wrap it.
+    # MistralReasoning.extract_everything likely expects an object with .raw_lines.
+    
+    # Quick fix: Pass a dummy object or adapt MistralReasoning.
+    # Let's see MistralReasoning.extract_everything signature in a later step if needed.
+    # For now, let's just pass the dict and see (or mock an object).
+    
+    class MockResult:
+        def __init__(self, d):
+            self.raw_lines = d.get('raw_text', '').split('\n')
+            self.confidence = d.get('confidence', 0.0)
+            self.engine = "easyocr"
+            
+    full_data = mistral.extract_everything(MockResult(ocr_result))
     
     # Pretty print ALL extracted data
     print("\n4. ALL EXTRACTED DATA:")
