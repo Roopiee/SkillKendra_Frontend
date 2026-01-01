@@ -15,6 +15,29 @@ import re
 
 logger = logging.getLogger(__name__)
 
+MISTRAL_EXTRACTION_PROMPT = """Extract structured data from this certificate text (from {engine_name}):
+
+{raw_text}
+
+Return JSON:
+{{
+  "student_name": "Full name",
+  "issuer": "Organization",
+  "course_name": "Course name",
+  "completion_date": "YYYY-MM-DD",
+  "certificate_ids": ["All IDs - carefully: 7 not Z, 0 not O, J not missing"],
+  "urls": ["All URLs - for Coursera use full format: https://www.coursera.org/account/accomplishments/verify/{{ID}}"],
+  "instructor": "Instructor",
+  "duration": "Duration"
+}}
+
+CRITICAL:
+- Read IDs character-by-character: 7≠Z, 0≠O, 1≠I, J≠missing
+- For Coursera, use FULL URL: https://www.coursera.org/account/accomplishments/verify/{{ID}}
+- Fix spaces in URLs
+
+Return ONLY JSON."""
+
 
 class TripleOCR:
     """
@@ -93,28 +116,7 @@ class TripleOCR:
                 model="mistral-large-latest",
                 messages=[{
                     "role": "user",
-                    "content": f"""Extract structured data from this certificate text (from {engine_name}):
-
-{raw_text}
-
-Return JSON:
-{{
-  "student_name": "Full name",
-  "issuer": "Organization",
-  "course_name": "Course name",
-  "completion_date": "YYYY-MM-DD",
-  "certificate_ids": ["All IDs - carefully: 7 not Z, 0 not O, J not missing"],
-  "urls": ["All URLs - for Coursera use full format: https://www.coursera.org/account/accomplishments/verify/{{ID}}"],
-  "instructor": "Instructor",
-  "duration": "Duration"
-}}
-
-CRITICAL:
-- Read IDs character-by-character: 7≠Z, 0≠O, 1≠I, J≠missing
-- For Coursera, use FULL URL: https://www.coursera.org/account/accomplishments/verify/{{ID}}
-- Fix spaces in URLs
-
-Return ONLY JSON."""
+                    "content": MISTRAL_EXTRACTION_PROMPT.format(engine_name=engine_name, raw_text=raw_text)
                 }],
                 response_format={"type": "json_object"}
             )
@@ -124,7 +126,7 @@ Return ONLY JSON."""
             logger.error(f"[ERROR] Structuring failed: {e}")
             return {}
     
-    def _run_paddle_fallback(self, image_path: str) -> Dict[str, Any]:
+    def run_paddle_fallback(self, image_path: str) -> Dict[str, Any]:
         """Run PaddleOCR as fallback"""
         self._init_paddle_ocr()
         
@@ -287,7 +289,7 @@ Return ONLY JSON."""
             logger.warning("[CRITICAL] NO VALID URLS - ACTIVATING PADDLEOCR FALLBACK")
             logger.warning("="*80)
             
-            paddle_result = self._run_paddle_fallback(image_path)
+            paddle_result = self.run_paddle_fallback(image_path)
             results.append(paddle_result)
             
             if paddle_result['success']:

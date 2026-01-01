@@ -118,7 +118,7 @@ class CompleteCertificateVerifier:
             
             try:
                 # Run PaddleOCR fallback - FIXED METHOD NAME
-                paddle_result = self.ocr._run_paddle_fallback(image_path)
+                paddle_result = self.ocr.run_paddle_fallback(image_path)
                 
                 if paddle_result.get('success'):
                     logger.info("[PADDLE RESCUE] ✅ PaddleOCR extraction succeeded")

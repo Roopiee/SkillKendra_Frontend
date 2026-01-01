@@ -3,6 +3,7 @@
 from fastapi import APIRouter, UploadFile, File, HTTPException
 import tempfile
 import os
+import shutil
 import logging
 
 from src.pipeline.complete_verifier import CompleteCertificateVerifier
@@ -36,8 +37,7 @@ async def verify_certificate(file: UploadFile = File(...)):
             delete=False,
             suffix=os.path.splitext(file.filename)[1]
         ) as tmp:
-            content = await file.read()
-            tmp.write(content)
+            shutil.copyfileobj(file.file, tmp)
             tmp_path = tmp.name
 
         # -------------------------
