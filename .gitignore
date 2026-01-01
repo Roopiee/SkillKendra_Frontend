@@ -1,2 +1,4 @@
 .env
 #uvicorn src.api.main:app --reload
+.DS_Store
+**/.DS_Store
