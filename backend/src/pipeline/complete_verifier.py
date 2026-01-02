@@ -22,17 +22,75 @@ class CompleteCertificateVerifier:
         self.verifier = get_verification_service()
         
         logger.info("[INFO] Pipeline: Triple OCR + PaddleOCR Fallback + Forensics")
+        
+    async def _verify_single_candidate(self, idx: int, ocr_result: Dict[str, Any], total: int) -> Dict[str, Any]:
+        """
+        Verify a single OCR candidate (Async helper).
+        Returns the 'verification_attempts' dictionary item.
+        """
+        engine = ocr_result["engine"]
+        structured_data = ocr_result.get("structured_data", {})
+        is_fallback = ocr_result.get("is_fallback", False)
+        
+        engine_label = f"{engine.upper()}" + (" [FALLBACK]" if is_fallback else "")
+        # logger.info(f"[VERIFY {idx+1}/{total}] Trying {engine_label}...") # Log spam reduction?
+        
+        try:
+            # 1. Verification Service Logic
+            extraction_result = self.verifier.verify_from_evidence(structured_data)
+            verification_result = await self.verifier.verify(extraction_result)
+            
+            status = "✅ VERIFIED" if verification_result.is_verified else "❌ UNVERIFIED"
+            logger.info(f"[VERIFY {idx+1}/{total}] {engine_label}: {status} ({verification_result.confidence_score:.2%})")
+            
+            return {
+                "engine": engine,
+                "is_fallback": is_fallback,
+                "extracted_data": structured_data,
+                "verification": {
+                    "is_verified": verification_result.is_verified,
+                    "trusted_domain": verification_result.trusted_domain,
+                    "confidence_score": round(verification_result.confidence_score * 100, 2),
+                    "method": verification_result.method,
+                    "message": verification_result.message,
+                    "verification_url": verification_result.verification_url
+                },
+                "ocr_confidence": round(ocr_result.get("confidence", 0.0) * 100, 2)
+            }
+            
+        except Exception as e:
+            logger.error(f"[ERROR] {engine_label} verification failed: {e}")
+            return {
+                "engine": engine,
+                "is_fallback": is_fallback,
+                "extracted_data": structured_data,
+                "error": str(e),
+                "verification": {
+                    "is_verified": False,
+                    "message": f"Error: {str(e)}"
+                }
+            }
     
     async def verify_certificate(self, image_path: str) -> Dict[str, Any]:
         """
-        Complete verification with ALL OCR engines + smart fallback
+        Complete verification with PARALLEL execution
         """
         
-        # Step 1: Run primary OCR engines (EasyOCR + Mistral + Tesseract)
-        logger.info("[1/3] Running primary OCR engines...")
-        ocr_results = await self.ocr.extract_all(image_path)
+        # === PHASE 1: Parallel OCR & Forensics ===
+        logger.info("="*60)
+        logger.info("🚀 PHASE 1: Parallel OCR + Forensics")
+        logger.info("="*60)
         
-        # Check if at least one succeeded
+        # Launch both tasks
+        ocr_task = self.ocr.extract_all(image_path)
+        forensics_task = asyncio.to_thread(self.forensics.analyze_certificate, image_path)
+        
+        # Wait for both
+        ocr_results, forensics_result = await asyncio.gather(ocr_task, forensics_task)
+        
+        forensics_data = forensics_result.get("forensics", {})
+        
+        # Check OCR success
         successful_results = [r for r in ocr_results if r.get("success")]
         
         if not successful_results:
@@ -40,71 +98,32 @@ class CompleteCertificateVerifier:
                 'success': False,
                 'error': 'All OCR engines failed',
                 'stage': 'ocr',
-                'ocr_results': ocr_results
+                'ocr_results': ocr_results,
+                'forensics': forensics_data
             }
         
-        logger.info(f"[INFO] {len(successful_results)}/{len(ocr_results)} OCR engines succeeded")
+        logger.info(f"[PHASE 1 COMPLETE] {len(successful_results)}/{len(ocr_results)} OCR engines succeeded")
         
-        # Step 2: Forensics
-        logger.info("[2/3] Running forensics...")
-        forensics_result = self.forensics.analyze_certificate(image_path)
-        forensics_data = forensics_result.get("forensics", {})
+        # === PHASE 2: Parallel Verification ===
+        logger.info("="*60)
+        logger.info("🚀 PHASE 2: Parallel Verification Candidates")
+        logger.info("="*60)
         
-        # Step 3: Try verification with EACH OCR result
-        logger.info("[3/3] Verifying with each OCR result...")
+        # Create verification tasks
+        verification_tasks = [
+            self._verify_single_candidate(idx, res, len(successful_results))
+            for idx, res in enumerate(successful_results)
+        ]
         
-        verification_attempts = []
+        # Run all verifications in parallel
+        verification_attempts = await asyncio.gather(*verification_tasks)
+        
+        # Identify best result
         best_confidence = 0.0
-        
-        for idx, ocr_result in enumerate(successful_results):
-            engine = ocr_result["engine"]
-            structured_data = ocr_result.get("structured_data", {})
-            is_fallback = ocr_result.get("is_fallback", False)
-            
-            engine_label = f"{engine.upper()}" + (" [FALLBACK]" if is_fallback else "")
-            logger.info(f"[VERIFY {idx+1}/{len(successful_results)}] Trying {engine_label}...")
-            logger.info(f"  - Name: {structured_data.get('student_name')}")
-            logger.info(f"  - IDs: {structured_data.get('certificate_ids')}")
-            logger.info(f"  - URLs: {structured_data.get('urls')}")
-            
-            try:
-                extraction_result = self.verifier.verify_from_evidence(structured_data)
-                verification_result = await self.verifier.verify(extraction_result)
-                
-                verification_attempts.append({
-                    "engine": engine,
-                    "is_fallback": is_fallback,
-                    "extracted_data": structured_data,
-                    "verification": {
-                        "is_verified": verification_result.is_verified,
-                        "trusted_domain": verification_result.trusted_domain,
-                        "confidence_score": round(verification_result.confidence_score * 100, 2),
-                        "method": verification_result.method,
-                        "message": verification_result.message,
-                        "verification_url": verification_result.verification_url
-                    },
-                    "ocr_confidence": round(ocr_result["confidence"] * 100, 2)
-                })
-                
-                current_confidence = verification_result.confidence_score * 100
-                if current_confidence > best_confidence:
-                    best_confidence = current_confidence
-                
-                status = "✅ VERIFIED" if verification_result.is_verified else "❌ UNVERIFIED"
-                logger.info(f"  - Result: {status} (Confidence: {verification_result.confidence_score:.2%})")
-                
-            except Exception as e:
-                logger.error(f"[ERROR] {engine_label} verification failed: {e}")
-                verification_attempts.append({
-                    "engine": engine,
-                    "is_fallback": is_fallback,
-                    "extracted_data": structured_data,
-                    "error": str(e),
-                    "verification": {
-                        "is_verified": False,
-                        "message": f"Error: {str(e)}"
-                    }
-                })
+        for attempt in verification_attempts:
+            conf = attempt.get("verification", {}).get("confidence_score", 0.0)
+            if conf > best_confidence:
+                best_confidence = conf
         
         # Check if we need PaddleOCR rescue
         verified_attempts = [a for a in verification_attempts if a.get("verification", {}).get("is_verified")]

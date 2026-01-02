@@ -4,6 +4,7 @@ Uses SimplePaddleOCR wrapper for correct v3.3.2 format handling
 """
 
 import logging
+import asyncio
 from typing import Dict, Any, List
 from src.agents.ocr.easy_ocr import SimpleEasyOCR
 from src.agents.ocr.mistral_ocr import EnhancedMistralOCR
@@ -193,95 +194,124 @@ class TripleOCR:
                 "is_fallback": True
             }
     
+    async def _structure_raw_text_async(self, raw_text: str, engine_name: str) -> Dict[str, Any]:
+        """Async wrapper for structuring"""
+        return await asyncio.to_thread(self._structure_raw_text, raw_text, engine_name)
+
+    async def _process_easy_ocr(self, image_path: str) -> Dict[str, Any]:
+        """Async wrapper for EasyOCR process"""
+        logger.info("[OCR] Starting EasyOCR...")
+        try:
+            # Run blocking OCR in thread
+            result = await asyncio.to_thread(self.easy_ocr.extract_text, image_path)
+            
+            if not result.get("success"):
+                logger.warning("[OCR] EasyOCR failed")
+                return {
+                    "engine": "easyocr",
+                    "success": False,
+                    "error": result.get("error"),
+                    "structured_data": {},
+                    "confidence": 0.0
+                }
+            
+            raw_text = result.get("raw_text", "")
+            structured = await self._structure_raw_text_async(raw_text, "EasyOCR")
+            
+            logger.info(f"[OCR] EasyOCR complete. Found: {structured.get('student_name')}")
+            return {
+                "engine": "easyocr",
+                "success": True,
+                "structured_data": structured,
+                "confidence": result.get("confidence", 0.0),
+                "raw_text_preview": raw_text[:300],
+                "total_lines": result.get("total_lines", 0)
+            }
+        except Exception as e:
+            logger.error(f"[OCR] EasyOCR exception: {e}")
+            return {"engine": "easyocr", "success": False, "error": str(e)}
+
+    async def _process_mistral_ocr(self, image_path: str) -> Dict[str, Any]:
+        """Async wrapper for Mistral OCR process"""
+        logger.info("[OCR] Starting Mistral OCR...")
+        try:
+            # Mistral OCR might do network I/O, safer to thread it if sync client
+            result = await asyncio.to_thread(self.mistral_ocr.extract_certificate_data, image_path)
+            
+            if not result.get("success"):
+                logger.warning("[OCR] Mistral OCR failed")
+                return {
+                    "engine": "mistral",
+                    "success": False,
+                    "error": result.get("error"),
+                    "structured_data": {},
+                    "confidence": 0.0
+                }
+            
+            structured = result.get("structured_data", {})
+            logger.info(f"[OCR] Mistral complete. Found: {structured.get('student_name')}")
+            return {
+                "engine": "mistral",
+                "success": True,
+                "structured_data": structured,
+                "confidence": result.get("confidence", 0.0),
+                "passes_completed": result.get("passes_completed", 1)
+            }
+        except Exception as e:
+            logger.error(f"[OCR] Mistral exception: {e}")
+            return {"engine": "mistral", "success": False, "error": str(e)}
+
+    async def _process_tesseract_ocr(self, image_path: str) -> Dict[str, Any]:
+        """Async wrapper for Tesseract process"""
+        logger.info("[OCR] Starting Tesseract...")
+        try:
+            # Run blocking OCR in thread
+            result = await asyncio.to_thread(self.tesseract_ocr.extract_text, image_path)
+            
+            if not result.get("success"):
+                logger.warning("[OCR] Tesseract failed")
+                return {
+                    "engine": "tesseract",
+                    "success": False,
+                    "error": result.get("error"),
+                    "structured_data": {},
+                    "confidence": 0.0
+                }
+            
+            raw_text = result.get("raw_text", "")
+            structured = await self._structure_raw_text_async(raw_text, "Tesseract")
+            
+            logger.info(f"[OCR] Tesseract complete. Found: {structured.get('student_name')}")
+            return {
+                "engine": "tesseract",
+                "success": True,
+                "structured_data": structured,
+                "confidence": result.get("confidence", 0.0),
+                "raw_text_preview": raw_text[:300],
+                "total_words": result.get("total_words", 0)
+            }
+        except Exception as e:
+            logger.error(f"[OCR] Tesseract exception: {e}")
+            return {"engine": "tesseract", "success": False, "error": str(e)}
+        
     async def extract_all(self, image_path: str) -> List[Dict[str, Any]]:
-        """Extract with all engines + PaddleOCR fallback if needed"""
+        """Extract with all engines in PARALLEL + PaddleOCR fallback if needed"""
         
-        results = []
+        logger.info("="*60)
+        logger.info("🚀 STARTING PARALLEL OCR (Async)")
+        logger.info("="*60)
         
-        # === ENGINE 1: EasyOCR ===
-        logger.info("[OCR 1/3] Running EasyOCR...")
-        easy_result = self.easy_ocr.extract_text(image_path)
+        # Run all 3 engines concurrently
+        tasks = [
+            self._process_easy_ocr(image_path),
+            self._process_mistral_ocr(image_path),
+            self._process_tesseract_ocr(image_path)
+        ]
         
-        if easy_result.get("success"):
-            raw_text = easy_result.get("raw_text", "")
-            structured = self._structure_raw_text(raw_text, "EasyOCR")
-            
-            results.append({
-                "engine": "easyocr",
-                "success": True,
-                "structured_data": structured,
-                "confidence": easy_result.get("confidence", 0.0),
-                "raw_text_preview": raw_text[:300],
-                "total_lines": easy_result.get("total_lines", 0)
-            })
-            
-            logger.info(f"[INFO] EasyOCR: {structured.get('student_name')}, {structured.get('issuer')}")
-        else:
-            logger.warning("[WARNING] EasyOCR failed")
-            results.append({
-                "engine": "easyocr",
-                "success": False,
-                "error": easy_result.get("error"),
-                "structured_data": {},
-                "confidence": 0.0
-            })
-        
-        # === ENGINE 2: Mistral ===
-        logger.info("[OCR 2/3] Running Mistral OCR...")
-        mistral_result = self.mistral_ocr.extract_certificate_data(image_path)
-        
-        if mistral_result.get("success"):
-            structured = mistral_result.get("structured_data", {})
-            
-            results.append({
-                "engine": "mistral",
-                "success": True,
-                "structured_data": structured,
-                "confidence": mistral_result.get("confidence", 0.0),
-                "passes_completed": mistral_result.get("passes_completed", 1)
-            })
-            
-            logger.info(f"[INFO] Mistral: {structured.get('student_name')}, {structured.get('issuer')}")
-        else:
-            logger.warning("[WARNING] Mistral failed")
-            results.append({
-                "engine": "mistral",
-                "success": False,
-                "error": mistral_result.get("error"),
-                "structured_data": {},
-                "confidence": 0.0
-            })
-        
-        # === ENGINE 3: Tesseract ===
-        logger.info("[OCR 3/3] Running Tesseract...")
-        tesseract_result = self.tesseract_ocr.extract_text(image_path)
-        
-        if tesseract_result.get("success"):
-            raw_text = tesseract_result.get("raw_text", "")
-            structured = self._structure_raw_text(raw_text, "Tesseract")
-            
-            results.append({
-                "engine": "tesseract",
-                "success": True,
-                "structured_data": structured,
-                "confidence": tesseract_result.get("confidence", 0.0),
-                "raw_text_preview": raw_text[:300],
-                "total_words": tesseract_result.get("total_words", 0)
-            })
-            
-            logger.info(f"[INFO] Tesseract: {structured.get('student_name')}, {structured.get('issuer')}")
-        else:
-            logger.warning("[WARNING] Tesseract failed")
-            results.append({
-                "engine": "tesseract",
-                "success": False,
-                "error": tesseract_result.get("error"),
-                "structured_data": {},
-                "confidence": 0.0
-            })
+        results = await asyncio.gather(*tasks)
         
         successful = sum(1 for r in results if r['success'])
-        logger.info(f"[TRIPLE OCR] {successful}/3 engines succeeded")
+        logger.info(f"[PARALLEL OCR] {successful}/3 engines succeeded")
         
         # === PADDLEOCR FALLBACK ===
         if not self._has_valid_verification_url(results):
