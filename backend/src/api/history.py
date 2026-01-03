@@ -9,7 +9,7 @@ from src.database.models import get_history
 router = APIRouter()
 
 
-@router.get("/recent")
+@router.get("/")
 async def get_recent_activity(limit: int = Query(10, ge=1, le=50)):
     """Get recent verification activity"""
     history = get_history()
