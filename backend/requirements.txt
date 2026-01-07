@@ -15,3 +15,5 @@ pytesseract
 pytest
 python-multipart
 paddlepaddle
+PyJWT
+cryptography

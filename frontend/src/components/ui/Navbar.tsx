@@ -3,11 +3,19 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { ShieldCheck, Menu, X } from 'lucide-react';
+import { startDidit, getSession, logout as logoutUser } from '@/services/auth';
 
 
 export default function Navbar() {
   const [isOpen, setIsOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
+
+  // Check authentication status on mount
+  useEffect(() => {
+    checkAuth();
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -17,6 +25,37 @@ export default function Navbar() {
     window.addEventListener('scroll', handleScroll);
     return () => window.removeEventListener('scroll', handleScroll);
   }, []);
+
+  const checkAuth = async () => {
+    try {
+      const session = await getSession();
+      setIsAuthenticated(!!session?.authenticated);
+    } catch (error) {
+      console.error('Error checking auth:', error);
+      setIsAuthenticated(false);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleLogin = async () => {
+    try {
+      await startDidit();
+    } catch (error) {
+      console.error('Error starting login:', error);
+      alert('Failed to start login. Please try again.');
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await logoutUser();
+      setIsAuthenticated(false);
+    } catch (error) {
+      console.error('Error logging out:', error);
+      alert('Failed to logout. Please try again.');
+    }
+  };
 
   return (
     <nav
@@ -53,12 +92,22 @@ export default function Navbar() {
             >
               Verify
             </Link>
-            <Link
-              href="/#about"
-              className="text-sm font-medium text-slate-700 hover:text-orange-500 transition-colors"
-            >
-              About
-            </Link>
+            
+            {isAuthenticated ? (
+              <button
+                onClick={handleLogout}
+                className="text-sm font-medium text-slate-700 hover:text-orange-500 transition-colors"
+              >
+                Logout
+              </button>
+            ) : (
+              <button
+                onClick={handleLogin}
+                className="text-sm font-medium text-slate-700 hover:text-orange-500 transition-colors"
+              >
+                Login
+              </button>
+            )}
 
             <Link
               href="/profile"
@@ -100,13 +149,27 @@ export default function Navbar() {
               Verify
             </Link>
             
-            <Link
-              href="/#about"
-              className="block px-4 py-3 text-slate-700 hover:bg-slate-100 hover:text-orange-500 rounded-lg transition-colors font-medium"
-              onClick={() => setIsOpen(false)}
-            >
-              About
-            </Link>
+            {isAuthenticated ? (
+              <button
+                onClick={() => {
+                  handleLogout();
+                  setIsOpen(false);
+                }}
+                className="block w-full text-left px-4 py-3 text-slate-700 hover:bg-slate-100 hover:text-orange-500 rounded-lg transition-colors font-medium"
+              >
+                Logout
+              </button>
+            ) : (
+              <button
+                onClick={() => {
+                  handleLogin();
+                  setIsOpen(false);
+                }}
+                className="block w-full text-left px-4 py-3 text-slate-700 hover:bg-slate-100 hover:text-orange-500 rounded-lg transition-colors font-medium"
+              >
+                Login
+              </button>
+            )}
             <Link
               href="/profile"
               className="block w-full text-center px-4 py-3 bg-orange-600 text-white rounded-lg font-bold hover:bg-orange-700 transition-colors mt-5"

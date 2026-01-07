@@ -22,16 +22,17 @@ app.add_middleware(
 )
 
 # Import routes
-from src.api import routes, history
+from src.api import routes, history, auth
 
 app.include_router(routes.router, prefix="/api/v1", tags=["verification"])
 app.include_router(history.router, prefix="/api/v1/history", tags=["history"])
+app.include_router(auth.router, prefix="/api/v1/auth", tags=["authentication"])
 
 @app.get("/")
 async def root():
     return {
         "message": "Certificate Verification API v2.0",
-        "features": ["OCR", "Forensics", "Verification", "History"],
+        "features": ["OCR", "Forensics", "Verification", "History", "Authentication"],
         "docs": "/docs"
     }
 

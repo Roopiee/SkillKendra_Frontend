@@ -167,11 +167,156 @@ class VerificationHistory:
         return [dict(row) for row in rows]
 
 
+class UserSession:
+    """SQLite database for user authentication sessions"""
+    
+    def __init__(self, db_path: str = "verification_history.db"):
+        self.db_path = db_path
+        self._init_db()
+    
+    def _init_db(self):
+        """Initialize database with user_sessions schema"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_token TEXT UNIQUE NOT NULL,
+                didit_session_id TEXT,
+                verification_status TEXT,
+                user_data TEXT,
+                created_at TEXT NOT NULL,
+                expires_at TEXT NOT NULL,
+                is_active BOOLEAN DEFAULT 1
+            )
+        """)
+        
+        # Create index for faster lookups
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_session_token 
+            ON user_sessions(session_token)
+        """)
+        
+        cursor.execute("""
+            CREATE INDEX IF NOT EXISTS idx_active_sessions 
+            ON user_sessions(is_active, expires_at)
+        """)
+        
+        conn.commit()
+        conn.close()
+    
+    def create_session(
+        self, 
+        session_token: str,
+        didit_session_id: str,
+        verification_status: str,
+        user_data: Dict[str, Any],
+        expiry_hours: int = 24
+    ) -> int:
+        """
+        Create a new user session.
+        
+        Returns:
+            ID of inserted session record
+        """
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        created_at = datetime.now(ZoneInfo("Asia/Kolkata"))
+        expires_at = created_at + __import__('datetime').timedelta(hours=expiry_hours)
+        
+        cursor.execute("""
+            INSERT INTO user_sessions (
+                session_token, didit_session_id, verification_status,
+                user_data, created_at, expires_at, is_active
+            ) VALUES (?, ?, ?, ?, ?, ?, ?)
+        """, (
+            session_token,
+            didit_session_id,
+            verification_status,
+            json.dumps(user_data),
+            created_at.isoformat(),
+            expires_at.isoformat(),
+            True
+        ))
+        
+        session_id = cursor.lastrowid
+        conn.commit()
+        conn.close()
+        
+        return session_id
+    
+    def get_session(self, session_token: str) -> Optional[Dict[str, Any]]:
+        """Get session by token if valid and not expired"""
+        conn = sqlite3.connect(self.db_path)
+        conn.row_factory = sqlite3.Row
+        cursor = conn.cursor()
+        
+        cursor.execute("""
+            SELECT * FROM user_sessions
+            WHERE session_token = ? 
+            AND is_active = 1
+            AND expires_at > ?
+        """, (session_token, datetime.now(ZoneInfo("Asia/Kolkata")).isoformat()))
+        
+        row = cursor.fetchone()
+        conn.close()
+        
+        if row:
+            session = dict(row)
+            # Parse user_data JSON
+            if session.get('user_data'):
+                session['user_data'] = json.loads(session['user_data'])
+            return session
+        return None
+    
+    def invalidate_session(self, session_token: str) -> bool:
+        """Invalidate a session (logout)"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute("""
+            UPDATE user_sessions
+            SET is_active = 0
+            WHERE session_token = ?
+        """, (session_token,))
+        
+        rows_affected = cursor.rowcount
+        conn.commit()
+        conn.close()
+        
+        return rows_affected > 0
+    
+    def cleanup_expired_sessions(self):
+        """Remove expired sessions from database"""
+        conn = sqlite3.connect(self.db_path)
+        cursor = conn.cursor()
+        
+        cursor.execute("""
+            DELETE FROM user_sessions
+            WHERE expires_at < ?
+        """, (datetime.now(ZoneInfo("Asia/Kolkata")).isoformat(),))
+        
+        deleted_count = cursor.rowcount
+        conn.commit()
+        conn.close()
+        
+        return deleted_count
+
+
 # Singleton instance
 _history_instance: Optional[VerificationHistory] = None
+_session_instance: Optional[UserSession] = None
 
 def get_history() -> VerificationHistory:
     global _history_instance
     if _history_instance is None:
         _history_instance = VerificationHistory()
     return _history_instance
+
+def get_sessions() -> UserSession:
+    global _session_instance
+    if _session_instance is None:
+        _session_instance = UserSession()
+    return _session_instance
