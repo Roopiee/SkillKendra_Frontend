@@ -16,6 +16,12 @@ export default function VerifyResultPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [showManualForm, setShowManualForm] = useState(false);
 
+  // Handle hydration mismatch by ensuring we don't render until mounted
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
   useEffect(() => {
     // Retrieve the verification result from sessionStorage
     const storedResult = sessionStorage.getItem('verificationResult');
@@ -45,7 +51,7 @@ export default function VerifyResultPage() {
     setShowManualForm(false);
   };
 
-  if (isLoading) {
+  if (!result && isLoading) {
     return (
       <main className="min-h-screen bg-gradient-to-b from-slate-50 to-slate-100">
         <Navbar />
@@ -57,6 +63,10 @@ export default function VerifyResultPage() {
         </div>
       </main>
     );
+  }
+
+  if (!mounted) {
+    return null; // Prevent hydration error by rendering nothing until client-side hydration completes
   }
 
   if (!result) {
