@@ -34,9 +34,16 @@ URL_PATTERNS = {
     ]
 }
 
+from pathlib import Path
+
 class TrustedSourceRegistry:
-    def __init__(self, csv_path: str = "trusted_sources.csv"):
-        self.csv_path = csv_path
+    def __init__(self, csv_path: str = None):
+        if csv_path is None:
+            base_dir = Path(__file__).resolve().parent.parent.parent.parent
+            self.csv_path = str(base_dir / "data" / "trusted_sources.csv")
+        else:
+            self.csv_path = csv_path
+            
         self.org_map: Dict[str, str] = {}
         self.trusted_domains: Set[str] = set()
         self._load_sources()

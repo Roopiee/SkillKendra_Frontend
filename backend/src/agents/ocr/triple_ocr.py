@@ -201,6 +201,7 @@ class TripleOCR:
     async def _process_easy_ocr(self, image_path: str) -> Dict[str, Any]:
         """Async wrapper for EasyOCR process"""
         logger.info("[OCR] Starting EasyOCR...")
+        logger.info("[OCR] EasyOCR launched")
         try:
             # Run blocking OCR in thread
             result = await asyncio.to_thread(self.easy_ocr.extract_text, image_path)
@@ -234,6 +235,7 @@ class TripleOCR:
     async def _process_mistral_ocr(self, image_path: str) -> Dict[str, Any]:
         """Async wrapper for Mistral OCR process"""
         logger.info("[OCR] Starting Mistral OCR...")
+        logger.info("[OCR] Mistral launched")
         try:
             # Mistral OCR might do network I/O, safer to thread it if sync client
             result = await asyncio.to_thread(self.mistral_ocr.extract_certificate_data, image_path)
@@ -264,6 +266,7 @@ class TripleOCR:
     async def _process_tesseract_ocr(self, image_path: str) -> Dict[str, Any]:
         """Async wrapper for Tesseract process"""
         logger.info("[OCR] Starting Tesseract...")
+        logger.info("[OCR] Tesseract launched")
         try:
             # Run blocking OCR in thread
             result = await asyncio.to_thread(self.tesseract_ocr.extract_text, image_path)

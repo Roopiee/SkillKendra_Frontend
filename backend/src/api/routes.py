@@ -43,6 +43,7 @@ async def verify_certificate(file: UploadFile = File(...)):
         # -------------------------
         # Run verification
         # -------------------------
+        logger.info(f"🔍 [API] Certificate retrieved to {tmp_path}. Starting verification process pipeline...")
         verifier = get_verifier()
         result = await verifier.verify_certificate(tmp_path)
 
@@ -64,6 +65,11 @@ async def verify_certificate(file: UploadFile = File(...)):
             },
         }
 
+        if best_result.get("verification", {}).get("is_verified"):
+            logger.info(f"✅ [API] Certificate validated successfully!")
+        else:
+            logger.info(f"❌ [API] Certificate could not be validated.")
+            
         return response
 
     except Exception as e:

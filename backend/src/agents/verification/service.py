@@ -39,8 +39,16 @@ class VerificationService:
         Returns:
             ExtractionResult formatted for verification
         """
+        def _to_str(val):
+            if isinstance(val, dict):
+                return str(next(iter(val.values()))) if val else None
+            if isinstance(val, list):
+                return str(val[0]) if val else None
+            return str(val) if val else None
+
         # Map issuer string to enum
-        issuer_str = (evidence_data.get('issuer') or '').lower()
+        raw_issuer = evidence_data.get('issuer')
+        issuer_str = (_to_str(raw_issuer) or '').lower()
         issuer_enum = IssuerName.UNKNOWN
         
         for enum_val in IssuerName:
@@ -58,13 +66,13 @@ class VerificationService:
             cert_ids = list(cert_ids.values())
         
         return ExtractionResult(
-            candidate_name=evidence_data.get('student_name'),
+            candidate_name=_to_str(evidence_data.get('student_name')),
             issuer_name=issuer_enum,
-            issuer_org=evidence_data.get('issuer'),
+            issuer_org=_to_str(raw_issuer),
             issuer_url=urls[0] if urls else None,
             certificate_id=cert_ids[0] if cert_ids else None,
-            course_name=evidence_data.get('course_name'),
-            completion_date=evidence_data.get('completion_date')
+            course_name=_to_str(evidence_data.get('course_name')),
+            completion_date=_to_str(evidence_data.get('completion_date'))
         )
 
     async def verify(self, data: ExtractionResult) -> VerificationResult:
