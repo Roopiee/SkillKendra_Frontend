@@ -17,8 +17,8 @@ class SimpleEasyOCR:
     
     def __init__(self):
         try:
-            self.reader = easyocr.Reader(['en'], gpu=False)
-            logger.info("[INFO] EasyOCR initialized")
+            self.reader = easyocr.Reader(['en'], gpu=True)
+            logger.info("[INFO] EasyOCR initialized (GPU enabled)")
         except Exception as e:
             logger.error(f"[ERROR] EasyOCR init failed: {e}")
             self.reader = None
