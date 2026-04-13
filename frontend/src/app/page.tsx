@@ -1,9 +1,10 @@
 import React from "react"
-import UploadForm from "@/components/verification/UploadForm"
-import Navbar from "@/components/ui/Navbar"
-import { HeroGrid } from "@/components/ui/HeroGrid"
-import { HowItWorks } from "@/components/ui/HowItWorks"
-import { LogoCarousel, Logo } from "@/components/ui/LogoCarousel"
+import UploadForm from "@/components/features/verification/UploadForm"
+import Navbar from "@/components/shared/ui/Navbar"
+import { HeroGrid } from "@/components/shared/ui/HeroGrid"
+import { HowItWorks } from "@/components/shared/ui/HowItWorks"
+import { LogoCarousel, Logo } from "@/components/shared/ui/LogoCarousel"
+import Footer from "@/components/shared/ui/Footer"
 
 const logos: Logo[] = [
   { id: 1, name: "Udemy", src: "/logos/udemy.svg" },
@@ -74,6 +75,9 @@ export default function LandingPage() {
 
       {/* How It Works */}
       <HowItWorks />
+
+      {/* Footer */}
+      <Footer />
     </main>
   )
 }
